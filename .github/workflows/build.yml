@@ -1,0 +1,57 @@
+name: Build
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  TARGET: LeafVerse3DSPatcher
+  MAKEROM_VERSION: 0.19.0
+  BANNERTOOL_VERSION: 1.2.3
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container: devkitpro/devkitarm:latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install build tools
+        run: |
+          set -eu
+          apt-get update -qq
+          apt-get install -y -qq curl unzip
+          dkp-pacman -S --noconfirm --needed 3ds-curl 3ds-mbedtls 3ds-zlib || true
+
+      - name: Build 3DSX
+        run: make
+
+      - name: Build CIA
+        run: |
+          set -eu
+          mkdir -p tools && cd tools
+          curl -sSfL -o makerom.zip "https://github.com/3DSGuy/Project_CTR/releases/download/makerom-v${MAKEROM_VERSION}/makerom-v${MAKEROM_VERSION}-ubuntu_x86_64.zip"
+          unzip -q makerom.zip
+          curl -sSfL "https://github.com/carstene1ns/3ds-bannertool/releases/download/${BANNERTOOL_VERSION}/bannertool-${BANNERTOOL_VERSION}-linux.tar.gz" | tar xz --strip-components=1
+          chmod +x makerom bannertool
+          cd ..
+          tools/bannertool makebanner -i meta/banner.png -a meta/banner.wav -o banner.bnr
+          tools/makerom -f cia -o "$TARGET.cia" -target t -exefslogo \
+            -rsf cia/app.rsf -elf "$TARGET.elf" -icon "$TARGET.smdh" -banner banner.bnr \
+            -DAPP_ENCRYPTED=false
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LeafVerse3DSPatcher-3dsx
+          path: LeafVerse3DSPatcher.3dsx
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LeafVerse3DSPatcher-cia
+          path: LeafVerse3DSPatcher.cia
+          if-no-files-found: error
